@@ -1,0 +1,54 @@
+name: Web CI and Security Pipeline
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  code-quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: npx --yes htmlhint web-ci/index.html
+
+  testing:
+    needs: code-quality
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          test -f web-ci/index.html
+          grep -q "Hello World" web-ci/index.html
+
+  security-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: web-ci
+          format: table
+          output: trivy-report.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: trivy-security-report
+          path: trivy-report.txt
+
+  pipeline-summary:
+    needs: [code-quality, testing, security-check]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          {
+            echo "## CI Pipeline Summary"
+            echo "| Stage | Status |"
+            echo "|---|---|"
+            echo "| Code Quality | ${{ needs.code-quality.result }} |"
+            echo "| Functional Testing | ${{ needs.testing.result }} |"
+            echo "| Security Checks | ${{ needs.security-check.result }} |"
+          } >> "$GITHUB_STEP_SUMMARY"
